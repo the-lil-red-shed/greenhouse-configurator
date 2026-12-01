@@ -58,9 +58,6 @@ input[type=range]{flex:1;min-width:120px;accent-color:var(--acc)}
 .fold{display:grid;grid-template-columns:1fr 1fr 1fr auto;gap:6px;margin-bottom:6px}
 .actions{display:flex;flex-wrap:wrap;gap:8px;border-top:1px solid var(--line);padding-top:14px;margin-top:6px}
 .actions button{border:1px solid var(--line)}
-.actions .primary{background:var(--acc);color:#fff;border-color:var(--acc)}
-#copied{font-size:13px;color:var(--acc);margin-top:8px;min-height:18px}
-#specOut{width:100%;height:120px;margin-top:8px;font:12px/1.4 ui-monospace,Menlo,monospace;display:none}
 @media (max-width:899px){
   #wrap{display:block;height:auto}
   #viewer{position:sticky;top:0;height:56vh;height:56svh;z-index:2}
@@ -94,10 +91,8 @@ input[type=range]{flex:1;min-width:120px;accent-color:var(--acc)}
   .grid3 select{width:100%}
   input[type=number]{width:92px}
   #panel-footer{flex-shrink:0;padding:12px 20px 16px;background:#fff;border-top:1px solid var(--line)}
-  .actions{margin:0;padding:0;border:0;display:grid;grid-template-columns:1fr auto}
+  .actions{margin:0;padding:0;border:0;display:grid;grid-template-columns:1fr}
   .actions button{min-height:44px}
-  #copied:empty{display:none}
-  #copied{margin-top:8px;min-height:0}
   #viewer-help{position:absolute;right:16px;top:24px;display:block;margin:0;padding:6px 10px;background:rgba(255,255,255,.84);font-size:13px;color:var(--ink);pointer-events:none}
   body.planmode #viewer-help,body.photo #viewer-help{display:none}
   #tabs{top:16px;left:16px}
@@ -152,11 +147,9 @@ input[type=range]{flex:1;min-width:120px;accent-color:var(--acc)}
     <div id="warn" role="status"></div>
     <div id="controls"></div>
     <footer id="panel-footer"><div class="actions">
-      <button id="copy" class="primary">Copy design</button>
       <button id="reset">Start over</button>
     </div>
-    <div id="copied" role="status"></div>
-    <textarea id="specOut" readonly aria-label="Design spec"></textarea></footer>
+</footer>
   </aside>
 </div>
 <script>
@@ -1880,13 +1873,7 @@ function start() {
     if (s.door && !Object.keys(s.door).length) delete s.door;
     return s;
   }
-  document.getElementById('copy').addEventListener('click', async () => {
-    const text = JSON.stringify(cleanSpec());
-    const out = document.getElementById('specOut'), note = document.getElementById('copied');
-    try { await navigator.clipboard.writeText(text); note.textContent = 'Copied. Paste it to Claude with any changes you want.'; out.style.display = 'none'; }
-    catch (err) { out.value = text; out.style.display = 'block'; out.select(); note.textContent = 'Copy this design and paste it to Claude.'; }
-  });
-  document.getElementById('reset').addEventListener('click', () => { spec = normalize(START_SPEC); document.getElementById('copied').textContent = ''; document.getElementById('specOut').style.display = 'none'; rebuild(); });
+  document.getElementById('reset').addEventListener('click', () => { spec = normalize(START_SPEC); rebuild(); });
 
   // ---------------------------------------------------------------- floor plan (same build, drawn from above)
   const planEl = document.getElementById('plan');

@@ -6,7 +6,7 @@ These are existing user-supplied design values, not a rebrand.
 
 ## Workflow and direction
 The greenhouse remains the hero. Choose style, ventilation and size first,
-then doors, shelves and rails. Inspect the 3D model or floor plan and copy
+then doors, shelves and rails. Inspect the 3D model or floor plan and refine
 the design. Retain the mobile sticky viewer and stacked controls.
 On desktop, keep the viewer beside an independently scrolling options panel
 with a fixed action footer. Panel width is 360 / 400 / 420px by breakpoint.

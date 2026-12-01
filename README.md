@@ -3,7 +3,7 @@
 Interactive greenhouse preview with 3D and floor-plan views, size and style
 options, doors, shelves and basket rails.
 
-## Live site
+## Intended GitHub Pages address
 https://the-lil-red-shed.github.io/greenhouse-configurator/
 
 ## Run locally
@@ -20,7 +20,7 @@ An internet connection is required.
 ## Responsive layout
 - Below 900px: original sticky preview above the scrolling options.
 - 900px and wider: viewport-height preview, independently scrolling options,
-  persistent Copy design and Start over buttons.
+  persistent Start over button.
 - Photo mode hides the options; Show controls restores them.
 
 GitHub Pages serves the repository root on the `fix/desktop-layout` branch.
