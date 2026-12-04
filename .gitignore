@@ -1,0 +1,10 @@
+node_modules/
+*.log
+*-desktop.png
+*-mobile.png
+*-tablet.png
+*.cjs
+prepare.py
+greenhouse-original*.html
+!tests/*.cjs
+updated-sunny-*.png
