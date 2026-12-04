@@ -6,3 +6,5 @@ node_modules/
 *.cjs
 prepare.py
 greenhouse-original*.html
+!tests/*.cjs
+updated-sunny-*.png

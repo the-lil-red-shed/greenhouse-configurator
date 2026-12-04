@@ -52,7 +52,11 @@ select,input[type=number]{font:inherit;font-size:16px;min-height:40px;padding:4p
 input[type=range]{flex:1;min-width:120px;accent-color:var(--acc)}
 .chk{display:inline-flex;align-items:center;gap:8px;min-height:40px;font-size:15px;color:var(--ink);cursor:pointer}
 .chk input{width:20px;height:20px;accent-color:var(--acc)}
-.grid3{display:grid;grid-template-columns:56px 1fr 1fr auto;gap:6px 8px;align-items:center;font-size:14px}
+.grid3{display:grid;grid-template-columns:56px 1fr 1fr;gap:6px 8px;align-items:start;font-size:14px}
+.grid3>span{padding-top:10px}
+.shc{display:flex;flex-direction:column;gap:4px}
+.shc .chk{font-size:13px;color:var(--mute);gap:6px}
+.shc .chk input{width:18px;height:18px}
 .grid3 .h{color:var(--mute);font-size:13px}
 .note{font-size:13px;color:var(--mute);margin:4px 0 8px}
 .fold{display:grid;grid-template-columns:1fr 1fr 1fr auto;gap:6px;margin-bottom:6px}
@@ -270,26 +274,35 @@ const GH = (() => {
 
   // ---------- profile: vertical side walls to the eave, then the roof
   class Profile {
-    constructor(W, he, hp, roof, n = 34) {
-      Object.assign(this, { W, he, hp, roof });
+    constructor(W, he, hp, roof, n = 34, flat = null) {
+      Object.assign(this, { W, he, hp, roof, flat });
+      const Wb = flat ? 2 * W : W;                 // sunny side: one half of a twice-as-wide arch, flat side at the peak
       let hy, hz;
-      if (roof === 'gable') { hy = linspace(-W / 2, 0, n + 1); hz = linspace(he, hp, n + 1); }
+      if (roof === 'gable') { hy = linspace(-Wb / 2, 0, n + 1); hz = linspace(he, hp, n + 1); }
       else {
         const a = roof === 'round' ? 2 : 1.08, N = 6001, y = [], z = [], s = [0];
-        for (let i = 0; i < N; i++) { const u = i / (N - 1); y.push(-W / 2 + u * W / 2); z.push(he + (hp - he) * Math.sqrt(Math.max(0, Math.min(1, 1 - (1 - u) ** a)))); }
+        for (let i = 0; i < N; i++) { const u = i / (N - 1); y.push(-Wb / 2 + u * Wb / 2); z.push(he + (hp - he) * Math.sqrt(Math.max(0, Math.min(1, 1 - (1 - u) ** a)))); }
         for (let i = 1; i < N; i++) s.push(s[i - 1] + Math.hypot(y[i] - y[i - 1], z[i] - z[i - 1]));
         hy = []; hz = [];
         for (let k = 0; k <= n; k++) { const tt = s[N - 1] * k / n; hy.push(interp(tt, s, y)); hz.push(interp(tt, s, z)); }
       }
       hy[n] = 0; hz[n] = hp;
       this.hy = hy; this.hz = hz;
-      this.fy = hy.concat(hy.slice(0, -1).reverse().map(v => -v));
-      this.fz = hz.concat(hz.slice(0, -1).reverse());
+      if (flat === 'right') { this.fy = hy.slice().reverse().map(v => -v - W / 2); this.fz = hz.slice().reverse(); }
+      else if (flat === 'left') { this.fy = hy.map(v => v + W / 2); this.fz = hz.slice(); }
+      else {
+        this.fy = hy.concat(hy.slice(0, -1).reverse().map(v => -v));
+        this.fz = hz.concat(hz.slice(0, -1).reverse());
+      }
       this.fs = [0];
       for (let i = 1; i < this.fy.length; i++) this.fs.push(this.fs[i - 1] + Math.hypot(this.fy[i] - this.fy[i - 1], this.fz[i] - this.fz[i - 1]));
-      this.S = this.fs[this.fs.length - 1]; this.Sh = this.fs[hy.length - 1];
+      this.S = this.fs[this.fs.length - 1];
+      this.Sh = flat === 'right' ? 0 : flat === 'left' ? this.S : this.fs[hy.length - 1];
     }
-    h(y) { return interp(-Math.abs(y), this.hy, this.hz); }
+    h(y) {
+      if (this.flat) y = this.flat === 'right' ? y + this.W / 2 : y - this.W / 2;
+      return interp(-Math.abs(y), this.hy, this.hz);
+    }
     at(s) { return [interp(s, this.fs, this.fy), interp(s, this.fs, this.fz)]; }
     normal(s) {
       const e = 1e-3, [y0, z0] = this.at(Math.max(s - e, 0)), [y1, z1] = this.at(Math.min(s + e, this.S));
@@ -350,9 +363,11 @@ const GH = (() => {
     let sunny = spec.sunny_side ? String(spec.sunny_side).toLowerCase() : null;
     if (gtype === 'sunny_side' && !sunny) warn("Sunny side greenhouse without a sunny wall: pick left or right. Doors are centered for now.");
     if (sunny && sunny !== 'left' && sunny !== 'right') { warn('The sunny side must be the left or right wall.'); sunny = null; }
+    if (gtype !== 'sunny_side') sunny = null;
+    const flat = sunny ? (sunny === 'left' ? 'right' : 'left') : null;   // sunny side: curved and glazed; the flat side goes against a building
     const doorOff = (wall, w) => {
-      if (!sunny) return (W - w) / 2;
-      const nearStart = (wall === 'front' && sunny === 'left') || (wall === 'back' && sunny === 'right');
+      if (!flat) return (W - w) / 2;
+      const nearStart = (wall === 'front' && flat === 'left') || (wall === 'back' && flat === 'right');   // 1' from the flat side
       return nearStart ? 1 : W - 1 - w;
     };
     const door = Object.assign({}, spec.door || {});
@@ -366,7 +381,8 @@ const GH = (() => {
       // a louver on each side of the door, centered in the space; bottom on the lower shelf bracket, top at the upper shelf
       const vd = vent === true ? {} : Object.assign({}, vent);
       // tunnel: 6' and 8' wide get the left one only; shutter vent: one each side on every size
-      for (const side of vd.side ? [vd.side] : W <= 8 && ventType !== 'shutter' ? ['left'] : ['left', 'right']) {
+      const sides = vd.side ? [vd.side] : flat ? [sunny] : (W <= 6 && L <= 6) || (W <= 8 && ventType !== 'shutter') ? ['left'] : ['left', 'right'];
+      for (const side of sides) {
         const a = side === 'left' ? 0 : d0 + dw, b = side === 'left' ? d0 : W;
         const vw = +(vd.width ?? Math.min(b - a - 0.5, 2));
         if (vw < 1.2 && vd.width === undefined) continue;                 // no room beside the door
@@ -375,8 +391,8 @@ const GH = (() => {
       }
     }
     let bd = spec.back_door;
-    if (bd && (W <= 6 || ventType === 'shutter')) {
-      warn(W <= 6 ? "No back door on a 6' wide greenhouse." : 'No back door with a shutter vent.'); bd = null;
+    if (bd && (W <= 6 || ventType === 'shutter' || flat)) {
+      warn(flat ? 'No back door on a sunny side greenhouse.' : W <= 6 ? "No back door on a 6' wide greenhouse." : 'No back door with a shutter vent.'); bd = null;
     }
     if (bd) {
       bd = bd === true ? {} : Object.assign({}, bd);
@@ -386,21 +402,23 @@ const GH = (() => {
     }
     const mx = maxShelf(W);
     let sh = spec.shelves ?? 'default';
-    if (sh === 'default' || sh === true) { sh = {}; for (const w of ['left', 'right']) if (mx && w !== sunny) sh[w] = [mx]; }
+    if (sh === 'default' || sh === true) { sh = {}; for (const w of ['left', 'right']) if (mx && w !== flat) sh[w] = [mx]; }
     else if (sh === false) sh = {};
     const norm = {};
     for (let [wall, v] of Object.entries(sh)) {
       wall = String(wall).toLowerCase();
       if (!['left', 'right', 'back'].includes(wall)) { warn(`Shelves on the ${wall} wall are not supported.`); continue; }
-      if (wall === sunny) { warn(`The ${wall} wall is the sunny side, which takes no shelves.`); continue; }
+      if (wall === flat) { warn(`The ${wall} wall is the flat side, which takes no shelves.`); continue; }
+      if (flat && wall === 'back') { warn('A sunny side greenhouse has shelves on the curved side only.'); continue; }
       if (v === null || v === undefined || v === false) continue;
       if (typeof v === 'number') v = { widths: [v] };
       else if (Array.isArray(v)) v = { widths: v };
       v = Object.assign({}, v);
       if (v.widths === 'max' || v.widths === 'default' || !v.widths) v.widths = [mx];
-      v.widths = v.widths.map(Number).filter(x => x > 0);
+      v.widths = v.widths.map(x => +x || 0);                 // [lower, upper]; 0 leaves that level empty
+      while (v.widths.length && !v.widths[v.widths.length - 1]) v.widths.pop();
       if (!v.widths.length) continue;
-      for (const x of v.widths) if (!SHELF_SIZES.includes(x)) warn(`Shelf width ${fmt(x)} is not a standard size (1', 1.5', 2', 3', 4').`);
+      for (const x of v.widths) if (x && !SHELF_SIZES.includes(x)) warn(`Shelf width ${fmt(x)} is not a standard size (1', 1.5', 2', 3', 4').`);
       if (mx && Math.max(...v.widths) > mx + 1e-9) warn(`A ${fmt(Math.max(...v.widths))} shelf on the ${wall} wall is wider than the ${fmt(mx)} maximum for a ${W}' wide greenhouse.`);
       norm[wall] = v;
     }
@@ -408,6 +426,8 @@ const GH = (() => {
     if (W - sideW < MIN_AISLE - 1e-9) warn(`The center aisle is only ${fmt(W - sideW)} (3' minimum).`);
     for (const [wall, v] of Object.entries(norm)) {
       const it2 = { type: 'bench', wall, levels: v.widths };
+      const fl = ((spec.folding_levels || {})[wall] || []).map(Number).concat((spec.folding_walls || []).includes(wall) ? [0, 1] : []);
+      if (fl.length) it2.fold = [...new Set(fl)].sort();                 // these levels are folding shelves (shown folded down)
       for (const k of ['length', 'position', 'offset']) if (v[k] !== undefined) it2[k] = v[k];
       if (wall === 'back') {
         it2.span = [norm.right ? Math.max(...norm.right.widths) : 0, W - (norm.left ? Math.max(...norm.left.widths) : 0)];
@@ -419,8 +439,8 @@ const GH = (() => {
     if (br) {
       br = br === true ? {} : Object.assign({}, br);
       for (const s of br.sides || ['left', 'right']) {
-        if (s === sunny) { warn(`No basket rail on the sunny side (${s}).`); continue; }
-        if (ventType === 'roof' && s === 'right') { warn('No basket rail on the roof vent side (right).'); continue; }
+        if (s === flat) { warn(`No basket rail on the flat side (${s}).`); continue; }
+        if (ventType === 'roof' && (flat || s === 'right')) { warn(`No basket rail on the roof vent side (${flat ? sunny : 'right'}).`); continue; }
         const off = +(br.offset ?? 1), y = s === 'left' ? off : -off;          // 1' each side of the center line
         items.push({ type: 'basket_rail', y, side: s, length: +(br.length ?? L) });
       }
@@ -429,15 +449,17 @@ const GH = (() => {
     // a front louver sits on the shelf on its side: when that wall has only one shelf (at 3'), it moves up with it
     for (const v of items) {
       if (v.type !== 'vent' || v.wall !== 'front' || !v.auto) continue;
-      const nb = Math.max(0, ...items.filter(i => i.type === 'bench' && i.wall === v.side).map(i => i.levels.length));
+      const bl = items.filter(i => i.type === 'bench' && i.wall === v.side).map(i => i.levels);
+      const lone = bl.some(l => l.length === 1 && l[0] > 0);
       const fold = items.some(i => i.type === 'folding' && (i.wall || 'right') === v.side);
-      if ((nb === 1 && !fold) || (nb === 0 && fold)) v.top += SHELF_LONE - SHELF_LOW;
+      if ((lone && !fold) || (!bl.length && fold)) v.top += SHELF_LONE - SHELF_LOW;
     }
     const backType = ventType === 'tunnel' || spec.fan ? 'fan' : ventType === 'shutter' ? 'shutter' : null;
     if (backType) {
       // centered high on the back; with a back door, beside it on the side opposite the front louver
       const fw = ITEM_DEFAULTS[backType].width, bdi = items.find(i => i.type === 'door' && i.wall === 'back');
       let off = (W - fw) / 2;
+      if (flat) off = flat === 'right' ? TUBE / 2 + 1 / 12 + 0.11 : W - fw - TUBE / 2 - 1 / 12 - 0.11;   // 1" from the flat side
       if (bdi) {
         const vs = items.filter(i => i.type === 'vent' && i.wall === 'front');
         const want = vs.length === 1 && vs[0].offset > d0 ? 'left' : 'right';     // back wall: s runs from the right side
@@ -448,7 +470,7 @@ const GH = (() => {
       }
       items.push({ type: backType, wall: 'back', offset: off });
     }
-    if (ventType === 'roof') items.push({ type: 'roof_vent', side: 'right', full: true });   // one long vent, right side, full length
+    if (ventType === 'roof') items.push({ type: 'roof_vent', side: flat ? sunny : 'right', full: true });   // one long vent, full length (curved side on a sunny side)
     for (const e of spec.extras || []) items.push(e);
     return items;
   }
@@ -467,7 +489,9 @@ const GH = (() => {
     if (hp < he + 1) hp = he + 1;
     const nb = +(spec.bays ?? Math.max(1, Math.round(L / +(spec.bay ?? 6))));
     const items = spec.items || planItems(spec, W, L, gtype, nb, warn, ventType);
-    return { W, L, type: gtype, vent: ventType, roof, he, hp, nb, items, base: spec.base ?? true, sunny: spec.sunny_side || null };
+    const sn = gtype === 'sunny_side' ? String(spec.sunny_side || '').toLowerCase() : '';
+    const flat = sn === 'left' ? 'right' : sn === 'right' ? 'left' : null;
+    return { W, L, type: gtype, vent: ventType, roof, he, hp, nb, items, base: spec.base ?? true, sunny: spec.sunny_side || null, flat };
   }
 
   function freeSegments(wallLen, blocks, lo = 0.2) {
@@ -540,7 +564,9 @@ const GH = (() => {
             o.z0 = 0; o.z1 = o.h;
             if (o.z1 > topLim) { o.z1 = topLim; if (topLim < 5.75) warn(`The door on the ${wall} end is too low to use here; move it toward the center.`); }
           } else if (o.type === 'fan' || o.type === 'shutter') {
-            const top = +(o.item.top ?? topLim - 0.25); o.z1 = top; o.z0 = top - o.h;
+            // high enough that the trim ring's top corners touch the arch (as in the photos)
+            const fl = 0.11, touch = Math.min(prof.h(wf.y(o.s0 - fl)), prof.h(wf.y(o.s1 + fl))) - TUBE / 2 - fl;
+            const top = +(o.item.top ?? touch); o.z1 = top; o.z0 = top - o.h;
           } else {
             const top = Math.min(o.item.top !== undefined ? +o.item.top : he - TUBE / 2, topLim); o.z1 = top; o.z0 = top - o.h;
           }
@@ -583,7 +609,7 @@ const GH = (() => {
     const warn = (m) => { if (!warnings.includes(m)) warnings.push(m); };
     const g = parseSpec(spec, warn);
     const { W, L, he, hp, nb } = g, t = TUBE;
-    const prof = new Profile(W, he, hp, g.roof);
+    const prof = new Profile(W, he, hp, g.roof, 34, g.flat);
     g.prof = prof;
     const mesh = new Mesh();
     const ops = layoutOpenings(g, prof, warn);
@@ -594,13 +620,18 @@ const GH = (() => {
     g.mid_rail = mid; g.up_rail = up; g.lone_rail = SHELF_LONE + 0.05;
 
     for (const x of stations) {
-      const path = [[x, -W / 2, 0]].concat(prof.fy.map((y, i) => [x, y, prof.fz[i]]), [[x, W / 2, 0]]);
+      // flat side: only the end posts go to the ground; the others stop at the rail 1' below the top
+      const mid = g.flat && x > 1e-6 && x < L - 1e-6, z0r = mid && g.flat === 'right' ? hp - 1 - t / 2 : 0, z0l = mid && g.flat === 'left' ? hp - 1 - t / 2 : 0;
+      const path = [[x, -W / 2, z0r]].concat(prof.fy.map((y, i) => [x, y, prof.fz[i]]), [[x, W / 2, z0l]]);
       sweep(mesh, 'frame', path, t, [1, 0, 0]);
     }
     if (g.base) {
       const bz = 0.12;
       for (const [a, b, sd] of [[[-0.06, -W / 2, bz], [L + 0.06, -W / 2, bz], [0, 1, 0]], [[-0.06, W / 2, bz], [L + 0.06, W / 2, bz], [0, 1, 0]],
-        [[0, -W / 2, bz], [0, W / 2, bz], [1, 0, 0]], [[L, -W / 2, bz], [L, W / 2, bz], [1, 0, 0]]]) sweep(mesh, 'frame', [a, b], 0.24, sd, 0.13);
+        [[0, -W / 2, bz], [0, W / 2, bz], [1, 0, 0]], [[L, -W / 2, bz], [L, W / 2, bz], [1, 0, 0]]]) {
+        if (g.flat && a[0] !== b[0] && Math.sign(a[1]) === (g.flat === 'left' ? 1 : -1)) continue;   // no bottom rail on the flat side
+        sweep(mesh, 'frame', [a, b], 0.24, sd, 0.13);
+      }
     }
     const roofVents = [];
     for (const it of g.items) {
@@ -610,8 +641,8 @@ const GH = (() => {
       const ang = (it.open ?? (it.full ? 30 : 15)) * Math.PI / 180;
       if (it.full) {
         for (const side of sides) {
-          const vl = Math.min(+(it.length ?? 2.5), prof.Sh * 0.6), hi = prof.Sh - 0.3, lo = hi - vl;
-          const [s0, s1] = side === 'right' ? [lo, hi] : [prof.S - hi, prof.S - lo];
+          const vl = Math.min(+(it.length ?? 2.5), (g.flat ? prof.S : prof.Sh) * 0.6);
+          const [s0, s1] = side === 'right' ? [prof.Sh - 0.3 - vl, prof.Sh - 0.3] : [prof.Sh + 0.3, prof.Sh + 0.3 + vl];
           roofVents.push({ x0: 0, x1: L, s0, s1, side, ang, full: true, stations });
           g.plan.roofVents.push({ x0: 0, x1: L, side });
         }
@@ -628,6 +659,13 @@ const GH = (() => {
       }
     }
     const sideOps = { left: ops.filter(o => o.wall === 'left'), right: ops.filter(o => o.wall === 'right') };
+    if (g.flat) {                                  // flat side: open frame, a rail 1' down from the top, full length
+      const wf = new WallFrame(g.flat, W, L);
+      wbeam(mesh, 'frame', wf, 0, hp - 1, wf.len, hp - 1, t);
+      for (const [a, sg] of [[0, 1], [wf.len, -1]])   // angled brace from the rail down to each corner post (photo)
+        wbeam(mesh, 'frame', wf, a + sg * 0.8, hp - 1 - t * 0.4, a + sg * t * 0.4, hp - 1.7, t * 0.75, -0.02);
+      for (const s of arange(0.6, wf.len - 0.3, 1.5)) bolt(mesh, wf.P(s, hp - 1, t * 0.5), wf.out);
+    }
     for (const wall of ['right', 'left']) {
       const wf = new WallFrame(wall, W, L);
       for (const z of railHeights(g, wall)) {   // rails only where a shelf on this wall rests on them
@@ -638,7 +676,7 @@ const GH = (() => {
           for (const s of arange(s0 + 0.6, s1 - 0.3, 1.5)) bolt(mesh, wf.P(s, z, t * 0.45), wf.out);
         }
       }
-      if (L / nb >= 2.5) for (const [sSt, sgn] of [[0, 1], [wf.len, -1]]) {
+      if (L / nb >= 2.5 && wall !== g.flat) for (const [sSt, sgn] of [[0, 1], [wf.len, -1]]) {
         const bx0 = sSt + sgn * 0.08, bx1 = sSt + sgn * 1.7;
         if (sideOps[wall].some(o => Math.min(bx0, bx1) - 0.2 < o.s1 && Math.max(bx0, bx1) + 0.2 > o.s0 && o.z0 < 1.9)) continue;
         wbeam(mesh, 'frame', wf, bx0, 1.8, bx1, 0.18, t * 0.75, -0.02);
@@ -650,21 +688,25 @@ const GH = (() => {
         const [y, z] = prof.at(s), n2 = prof.normal(s);
         bolt(mesh, [x, y + n2[0] * t * 0.5, z + n2[1] * t * 0.5], [0, n2[0], n2[1]]);
       }
-      for (const zb of arange(0.7, he - 0.4, 1.5)) for (const sy of [-1, 1]) bolt(mesh, [x, sy * (W / 2 + t * 0.5), zb], [0, sy, 0]);
+      for (const zb of arange(0.7, he - 0.4, 1.5)) for (const sy of [-1, 1]) {
+        if (g.flat && x > 1e-6 && x < L - 1e-6 && sy === (g.flat === 'left' ? 1 : -1)) continue;
+        bolt(mesh, [x, sy * (W / 2 + t * 0.5), zb], [0, sy, 0]);
+      }
     }
     for (const [xe, sx] of [[0, -1], [L, 1]]) {
       for (const s of arange(0.45, prof.S - 0.2, 1.25)) { const [y, z] = prof.at(s); bolt(mesh, [xe + sx * t * 0.5, y, z], [sx, 0, 0]); }
       for (const zb of arange(0.6, he - 0.2, 1.4)) for (const sy of [-1, 1]) bolt(mesh, [xe + sx * t * 0.5, sy * W / 2, zb], [sx, 0, 0]);
     }
     for (const wall of ['right', 'left']) {
+      if (wall === g.flat) continue;               // no panels on the flat side
       const wf = new WallFrame(wall, W, L);
       let ubs = [0, wf.len, ...linspace(0, wf.len, nb + 1)], vbs = [0, he];
       const holes = [];
       for (const o of sideOps[wall]) { ubs.push(o.s0, o.s1); vbs.push(o.z0, o.z1); holes.push([o.s0, o.s1, o.z0, o.z1]); }
       gridSurface(mesh, ubs, vbs, (u, v) => wf.P(u, v), holes, (u, v) => wf.P(u, v)[0], false);
     }
-    for (const half of [0, 1]) {
-      const [sa, sb] = half === 0 ? [0, prof.Sh] : [prof.Sh, prof.S];
+    for (const half of g.flat ? [2] : [0, 1]) {
+      const [sa, sb] = half === 0 ? [0, prof.Sh] : half === 1 ? [prof.Sh, prof.S] : [0, prof.S];
       const vbs = prof.fs.filter(s => s >= sa - 1e-9 && s <= sb + 1e-9), ubs = [...stations], holes = [];
       for (const rv of roofVents) if ((rv.s0 + rv.s1) / 2 >= sa && (rv.s0 + rv.s1) / 2 <= sb) {
         ubs.push(rv.x0, rv.x1); vbs.push(rv.s0, rv.s1); holes.push([rv.x0, rv.x1, rv.s0, rv.s1]);
@@ -725,9 +767,16 @@ const GH = (() => {
       for (const zb of arange(z0p + 0.6, pt - 0.4, 1.4)) bolt(mesh, wf.P(p, zb, t * 0.5), wf.out);
     }
     if (hz !== undefined && top(wf.len / 2) > hz + t * 0.6) {
-      let lo = 0, hi = wf.len / 2;
-      for (let k = 0; k < 40; k++) { const m = (lo + hi) / 2; if (top(m) < hz + t * 0.6) lo = m; else hi = m; }
-      const sA = hi, sB = wf.len - hi;
+      let lo = 0, hi = wf.len / 2, sA, sB;
+      if (g.flat) {                                // sunny side: from the curved side all the way to the flat side
+        const flat0 = top(0) > top(wf.len);
+        lo = flat0 ? wf.len : 0; hi = flat0 ? 0 : wf.len;
+        for (let k = 0; k < 40; k++) { const m = (lo + hi) / 2; if (top(m) < hz + t * 0.6) lo = m; else hi = m; }
+        [sA, sB] = flat0 ? [0, hi] : [hi, wf.len];
+      } else {
+        for (let k = 0; k < 40; k++) { const m = (lo + hi) / 2; if (top(m) < hz + t * 0.6) lo = m; else hi = m; }
+        sA = hi; sB = wf.len - hi;
+      }
       const hb = ops.filter(o => o.type !== 'door' && o.z0 - t / 2 < hz && hz < o.z1 + t / 2).map(o => [o.s0 - t / 2, o.s1 + t / 2]);
       for (const [a0, b0] of freeSegments(wf.len, hb, 0)) {
         const a = Math.max(a0, sA), b = Math.min(b0, sB);
@@ -742,7 +791,8 @@ const GH = (() => {
     const [sA, sB] = wf.wall === 'front' ? ['left', 'right'] : ['right', 'left'];
     const extra = wf.wall === 'back' ? railHeights(g, 'back') : [];
     const hm = wf.len / 2, secs = [];
-    const cpost = ops.some(o => (o.type === 'fan' || o.type === 'shutter') && Math.abs((o.s0 + o.s1) / 2 - hm) < 0.05);
+    // back center post on every size; none when there's a back door
+    const cpost = wf.wall === 'back' && !ops.some(o => o.type === 'door') && !g.flat;
     for (let i = 0; i < edges.length - 1; i++) {          // split at a center post; with none, rails run the full width
       const a = edges[i], b = edges[i + 1];
       if (a < hm - 1e-9 && b > hm + 1e-9) {
@@ -758,19 +808,42 @@ const GH = (() => {
       for (const s of arange(a + 0.45, b - 0.3, 1.4)) bolt(mesh, wf.P(s, zr, t * 0.45), wf.out);
       }
     }
+    if (cpost) {                                   // center post from the ground, stopping at the vent
+      const blk = ops.filter(o => o.s0 - t / 2 < hm && hm < o.s1 + t / 2)
+        .map(o => [o.type === 'door' ? 0 : o.z0 - (o.type === 'fan' || o.type === 'shutter' ? 0.11 : 0), o.z1 + (o.type === 'fan' || o.type === 'shutter' ? 0.11 : t / 2)])
+        .sort((p, q) => p[0] - q[0]);
+      let z = 0;
+      let zt = top(hm) - 0.02;
+      const rv = g.items.find(i => i.type === 'roof_vent' && i.full);
+      const runs = [];
+      for (const [b0, b1] of blk) { if (b0 > z + 0.05) runs.push([z, b0]); z = Math.max(z, b1); }
+      if (zt > z + 0.05 && !blk.some(b => b[0] > 0)) runs.push([z, zt]);   // nothing above a fan or shutter
+      for (const [r0, r1] of runs) {
+        wbeam(mesh, 'frame', wf, hm, r0, hm, r1, t);
+        for (const zz of arange(r0 + 0.6, r1 - 0.3, 1.4)) bolt(mesh, wf.P(hm, zz, t * 0.5), wf.out);
+      }
+      if (rv && runs.length) {                     // roof vent: same switch box as the tunnel fan, same spot
+        const cs = hm + t * 0.5 + 0.03, ztop = runs[runs.length - 1][1];
+        wbeam(mesh, 'dark', wf, cs, ztop - 0.05, cs, he - 0.1, 0.022, -t * 0.5 - 0.02);
+        // from photo: white board on the post, gray thermostat with a dial, black power box under it
+        thermostat(mesh, wf, hm, he - 0.15, -t * 0.5 - 0.03, true, g.mid_rail);
+      }
+    }
     for (const o of ops) {
       if (o.type !== 'fan' && o.type !== 'shutter') continue;
       const sc = (o.s0 + o.s1) / 2;
       const below = ops.filter(d => d.type === 'door' && d.s0 - t < sc && sc < d.s1 + t);
       const zb = below.length ? Math.max(...below.map(d => d.z1 + t)) : 0;
-      wbeam(mesh, 'frame', wf, sc, zb, sc, o.z0, t);
-      for (const zz of arange(zb + 0.6, o.z0 - 0.3, 1.4)) bolt(mesh, wf.P(sc, zz, t * 0.5), wf.out);
+      const hasDoor = ops.some(d => d.type === 'door');
+      if (hasDoor) continue;                               // beside a back door: no post (or switch on it) under the vent
+      if (!(cpost && Math.abs(sc - hm) < 0.05)) {          // the back center post already runs here
+        wbeam(mesh, 'frame', wf, sc, zb, sc, o.z0, t);
+        for (const zz of arange(zb + 0.6, o.z0 - 0.3, 1.4)) bolt(mesh, wf.P(sc, zz, t * 0.5), wf.out);
+      }
       if (o.type === 'shutter') continue;          // the cord and switch belong to the fan
       const cs = sc + t * 0.5 + 0.03;
       wbeam(mesh, 'dark', wf, cs, o.z0 - 0.02, cs, he - 0.1, 0.022, -t * 0.5 - 0.02);
-      wbox(mesh, 'frame', wf, sc - 0.13, sc + 0.13, he - 0.5, he - 0.15, -t * 0.5 - 0.14, -t * 0.5);
-      wbox(mesh, 'dark', wf, sc - 0.04, sc + 0.04, he - 0.36, he - 0.28, -t * 0.5 - 0.17, -t * 0.5 - 0.14);
-      wbeam(mesh, 'dark', wf, cs, he - 0.5, cs - 0.05, mid + 0.15, 0.022, -t * 0.5 - 0.02);
+      thermostat(mesh, wf, sc, he - 0.15, -t * 0.5 - 0.03, false, mid);
     }
     for (const o of ops) {
       const zt = o.z1 + t / 2;
@@ -808,6 +881,13 @@ const GH = (() => {
       wbox(mesh, 'frame', wf, ls - 0.05 * sg, ls + 0.3 * sg, zm - 0.11, zm + 0.11, d + 0.04, d + 0.12, xf);
       wbox(mesh, 'dark', wf, ls - 0.12 * sg, ls + 0.12 * sg, zm - 0.03, zm + 0.03, d + 0.12, d + 0.18, xf);
       wbox(mesh, 'frame', wf, ls - 0.16 * sg, ls - 0.06 * sg, zm - 0.14, zm + 0.14, d + 0.02, d + 0.1, xf);
+      // inside (from photo): square plate on the latch corner just above the crossbar, bracket and chrome turn handle
+      const di = d - bt / 2, hc = ls + 0.17 * sg;
+      wbox(mesh, 'frame', wf, Math.min(ls - 0.04 * sg, ls + 0.34 * sg), Math.max(ls - 0.04 * sg, ls + 0.34 * sg), zm + bt * 0.45, zm + 0.4, di - 0.02, di, xf);
+      wbox(mesh, 'frame', wf, hc - 0.06, hc + 0.06, zm + 0.16, zm + 0.3, di - 0.06, di - 0.02, xf);
+      for (const k of [-1, 1]) bolt(mesh, f(hc + k * 0.035, zm + 0.27, di - 0.06), wf.out.map(x => -x));
+      wbox(mesh, 'frame', wf, hc - 0.17, hc + 0.17, zm + 0.1, zm + 0.18, di - 0.15, di - 0.08, xf);
+      wbox(mesh, 'dark', wf, hc - 0.035, hc + 0.035, zm + 0.11, zm + 0.19, di - 0.16, di - 0.06, xf);
     }
   }
   function buildDoor(mesh, wf, o) {
@@ -952,14 +1032,28 @@ const GH = (() => {
     wbox(mesh, 'grid', wf, s0, s1, h - 0.06, h, -depth, dw);
     wbeam(mesh, 'frame', wf, s0, h - 0.1, s1, h - 0.1, 0.1, -depth + 0.03);
     wbeam(mesh, 'frame', wf, s0, h - 0.1, s1, h - 0.1, 0.07, dw - 0.04);
+    // connecting supports under the tray, wall to front, at each end and every 2' (from photo)
+    const xs = [];
+    for (let k = 0; s0 + 0.04 + 2 * k < s1 - 0.3; k++) xs.push(s0 + 0.04 + 2 * k);
+    xs.push(s1 - 0.04);
+    for (const x of xs) wbox(mesh, 'frame', wf, x - TUBE / 2, x + TUBE / 2, h - 0.14, h - 0.06, -depth + 0.05, dw - 0.06);
+  }
+  function foldedShelf(mesh, wf, s0, s1, h, depth, dw) {   // folding shelf folded down: hangs flat against the wall (photo)
+    const zb = Math.max(0.08, h - 0.06 - depth);
+    wbeam(mesh, 'frame', wf, s0, h - 0.1, s1, h - 0.1, 0.07, dw - 0.04);          // wall ledger / hinge
+    // the standard shelf turned down: grid facing the aisle, its supports behind it showing through
+    const hw = TUBE / 2, xs = [];
+    for (let k = 0; s0 + 0.04 + 2 * k < s1 - 0.3; k++) xs.push(s0 + 0.04 + 2 * k);
+    xs.push(s1 - 0.04);
+    wbox(mesh, 'gridv', wf, s0, s1, zb, h - 0.06, dw - 0.16, dw - 0.1);
+    wbeam(mesh, 'frame', wf, s0, zb + 0.05, s1, zb + 0.05, 0.08, dw - 0.06);       // front edge, now at the bottom
+    for (const x of xs) wbox(mesh, 'frame', wf, x - hw, x + hw, zb, h - 0.06, dw - 0.1, dw - 0.02);
   }
   function buildBench(mesh, g, it, ops, warn) {
     const wf = new WallFrame(it.wall || 'right', g.W, g.L), mid = g.mid_rail, dw = -TUBE / 2 - 0.02;
     let levels;
     if (it.levels) {
-      const ws = it.levels.map(Number).sort((a, b) => b - a);
-      levels = ws.length === 1 ? [[g.lone_rail + 0.1, ws[0]]]
-        : ws.map((w, k) => [k === 0 ? mid + 0.1 : g.up_rail + 0.1 + Math.max(0, k - 1) * STACK_STEP, w]);
+      levels = benchLevels(g, it.levels);
     } else {
       const depth = +(it.depth ?? 2);
       let tiers = it.tiers ?? it.heights ?? [it.height ?? mid + 0.1];
@@ -968,19 +1062,35 @@ const GH = (() => {
     }
     const htop = Math.max(...levels.map(l => l[0]));
     for (const [s0, s1] of benchRuns(g, Object.assign({ wall: wf.wall }, it), ops, wf, htop, warn)) {
-      levels.forEach(([h, depth], k) => {
-        gridShelf(mesh, wf, s0, s1, h, depth, dw);
+      levels.forEach(([h, depth, li], k) => {
+        if (it.fold && it.fold.includes(li)) foldedShelf(mesh, wf, s0, s1, h, depth, dw);
+        else gridShelf(mesh, wf, s0, s1, h, depth, dw);
         g.plan.shelves.push({ wall: wf.wall, s0, s1, depth, level: k, height: h });
       });
     }
   }
-  function railHeights(g, wall) {               // lone shelf: 3'; stacked: 2' 2" and 4'
-    const bench = g.items.filter(i => i.type === 'bench' && (i.wall || 'right') === wall);
-    const nlev = Math.max(0, ...bench.map(i => (i.levels || [0]).length));
+  function benchLevels(g, widths) {             // [lower, upper] -> [height, width]; a lower with no upper sits at 3'
+    const ws = widths.map(Number);
+    if (ws.length === 1) return ws[0] ? [[g.lone_rail + 0.1, ws[0], 0]] : [];
+    return ws.map((w, k) => [k === 0 ? g.mid_rail + 0.1 : g.up_rail + 0.1 + Math.max(0, k - 1) * STACK_STEP, w, k]).filter(l => l[1] > 0);
+  }
+  function railHeights(g, wall) {               // the rails the shelves on this wall rest on
+    const bench = g.items.filter(i => i.type === 'bench' && (i.wall || 'right') === wall && i.levels);
+    const hs = [...new Set(bench.flatMap(i => benchLevels(g, i.levels).map(l => l[0] - 0.1)))].sort((a, b) => a - b);
     const fold = g.items.some(i => i.type === 'folding' && (i.wall || 'right') === wall);
-    if (nlev >= 2 || (fold && nlev >= 1)) return [g.mid_rail, g.up_rail];
-    if (nlev === 1 || fold) return [g.lone_rail];
-    return [];
+    if (fold && hs.length) return [g.mid_rail, g.up_rail];
+    if (fold) return [g.lone_rail];
+    return hs;
+  }
+  function thermostat(mesh, wf, sc, zb, di, power, mid) {   // from photo: white board, gray thermostat with dial (+ power box)
+    const zlo = power ? zb - 1.55 : zb - 0.8;
+    wbox(mesh, 'white', wf, sc - 0.17, sc + 0.17, zlo, zb + 0.15, di - 0.06, di);
+    wbox(mesh, 'gray', wf, sc - 0.17, sc + 0.17, zb - 0.55, zb, di - 0.18, di - 0.06);
+    wbox(mesh, 'dark', wf, sc - 0.07, sc + 0.07, zb - 0.38, zb - 0.24, di - 0.22, di - 0.18);
+    wbox(mesh, 'gray', wf, sc + 0.17, sc + 0.22, zb - 0.22, zb - 0.14, di - 0.15, di - 0.09);
+    wbox(mesh, 'frame', wf, sc - 0.07, sc + 0.07, zb - 0.68, zb - 0.55, di - 0.12, di - 0.07);
+    if (power) wbox(mesh, 'dark', wf, sc - 0.12, sc + 0.12, zb - 1.45, zb - 0.72, di - 0.16, di - 0.06);
+    wbeam(mesh, 'dark', wf, sc, power ? zb - 1.45 : zb - 0.68, sc, mid - 0.3, 0.022, di - 0.04);
   }
   function buildFolding(mesh, g, it, ops, warn) {
     const wf = new WallFrame(it.wall || 'right', g.W, g.L), depth = +(it.width ?? 1.5);
@@ -1059,22 +1169,26 @@ const GHPlan = (() => {
     let sunnyW = spec.sunny_side ? iname(spec.sunny_side) : null;
     if ((style === 'sunny_side' || style === 'sunny') && !spec.sunny_side) warns.push("Sunny side type given without a sunny wall; the sunny side is not labeled.");
     if (sunnyW === 'left' || sunnyW === 'right') { warns.push('The sunny side must be a long wall (left or right).'); sunnyW = null; }
+    if (!(style === 'sunny_side' || style === 'sunny')) sunnyW = null;
+    // sunny side: the sunny wall is the curved, glazed one; the opposite wall is flat (against a building)
+    const flatW = sunnyW ? (sunnyW === 'back' ? 'front' : 'back') : null;
     const SUNNY_GAP = 1;
-    const doorStart = (wl, w, startIsSunny) => !sunnyW ? (wl - w) / 2 : (startIsSunny ? SUNNY_GAP : wl - SUNNY_GAP - w);
+    const doorStart = (wl, w, startIsFlat) => !flatW ? (wl - w) / 2 : (startIsFlat ? SUNNY_GAP : wl - SUNNY_GAP - w);
 
     const door = Object.assign({}, spec.door || {}), dw = +(door.width ?? doorW(walls.left.L)), front = walls.left;
-    const dT0 = door.offset !== undefined && door.offset !== null ? +door.offset : doorStart(front.L, dw, sunnyW === 'back');
+    const dT0 = door.offset !== undefined && door.offset !== null ? +door.offset : doorStart(front.L, dw, flatW === 'back');
     if (dT0 < T || dT0 + dw > front.L - T) warns.push('The door does not fit on the front end.');
     const hinge = door.hinge || 'right';
     let backDoor = null;
     const ventT = String(spec.vent_type || '').toLowerCase().replace(/[\s-]/g, '_').replace(/_vent$/, '');
     let wantBack = !!spec.back_door;
+    if (wantBack && flatW) { warns.push('No back door on a sunny side greenhouse.'); wantBack = false; }
     if (wantBack && (walls.left.L <= 6 || ventT === 'shutter')) {
       warns.push(walls.left.L <= 6 ? "No back door on a 6' wide greenhouse." : 'No back door with a shutter vent.'); wantBack = false;
     }
     if (wantBack) {
       const bd = spec.back_door === true ? {} : Object.assign({}, spec.back_door), bw = +(bd.width ?? doorW(walls.left.L)), bwl = walls.right;
-      const bt0 = bd.offset !== undefined && bd.offset !== null ? +bd.offset : doorStart(bwl.L, bw, sunnyW === 'front');
+      const bt0 = bd.offset !== undefined && bd.offset !== null ? +bd.offset : doorStart(bwl.L, bw, flatW === 'front');
       if (bt0 < T || bt0 + bw > bwl.L - T) warns.push('The back door does not fit on the back end.');
       backDoor = { t0: bt0, w: bw, hinge: bd.hinge || 'right' };
     }
@@ -1083,18 +1197,21 @@ const GHPlan = (() => {
     const shelfDef = {};
     if (sh === 'default' || sh === true) {
       sh = mshelf ? { left: [mshelf], right: [mshelf] } : {};
-      if (sunnyW) for (const k of Object.keys(sh)) if (iname(k) === sunnyW) delete sh[k];
+      if (flatW) for (const k of Object.keys(sh)) if (iname(k) === flatW) delete sh[k];
     } else if (!sh) sh = {};
     for (const [wn, v0] of Object.entries(sh)) {
       const wi = iname(wn);
       if (!walls[wi]) { warns.push(`Unknown shelf wall '${wn}'; skipped.`); continue; }
       if (wi === 'left') { warns.push('The front end has the door; shelves are not drawn there.'); continue; }
-      if (wi === sunnyW) { warns.push(`Shelves cannot go on the sunny side wall (${wn}); skipped.`); continue; }
+      if (wi === flatW) { warns.push(`Shelves cannot go on the flat side (${wn}); skipped.`); continue; }
+      if (flatW && wi === 'right') { warns.push('A sunny side greenhouse has shelves on the curved side only; skipped.'); continue; }
       let v = v0;
       if (typeof v === 'number') v = { widths: [v] }; else if (Array.isArray(v)) v = { widths: v };
       v = Object.assign({}, v);
       if (v.widths === 'max' || v.widths === 'default' || !v.widths) v.widths = [mshelf];
-      v.widths = v.widths.map(Number);
+      v.widths = v.widths.map(x => +x || 0);
+      v.lv = v.widths.map((w, k) => k).filter(k => v.widths[k] > 0);   // which levels hold a shelf
+      v.widths = v.widths.filter(x => x > 0);
       if (!v.widths.length) continue;
       for (const x of v.widths) if (!ALLOWED.includes(x)) warns.push(`Shelf width ${num(x)} is not a standard size (1', 1.5', 2', 3', 4').`);
       if (Math.max(...v.widths) > mshelf + 1e-9) warns.push(`A ${num(Math.max(...v.widths))} shelf on the ${wn} wall is wider than the ${num(mshelf)} maximum for a ${fmt(H)} wide greenhouse.`);
@@ -1120,7 +1237,8 @@ const GHPlan = (() => {
       for (const sd of br.sides || ['left', 'right']) {
         const wi = iname(sd);
         if (wi !== 'front' && wi !== 'back') { warns.push('Basket rails are drawn on the left and right sides only.'); continue; }
-        if (wi === sunnyW) { warns.push(`Basket rails cannot go on the sunny side wall (${sd}); skipped.`); continue; }
+        if (wi === flatW) { warns.push(`Basket rails cannot go on the flat side (${sd}); skipped.`); continue; }
+        if (flatW && roofVent) { warns.push('No basket rail with a roof vent on a sunny side; skipped.'); continue; }
         if (sd === 'right' && roofVent) { warns.push('No basket rail on the roof vent side (right); skipped.'); continue; }
         const edge = walls.left.L / 2 - +(br.offset ?? 1);           // 1' each side of the center line
         const length = +(br.length ?? walls[wi].L - 2 * T);
@@ -1175,12 +1293,20 @@ const GHPlan = (() => {
     const railEdge = {};
     for (const r of rails) railEdge[r.wall] = r.edge;
     const EQ = 0.55;
-    function drawStack(wl, t0, t1, widths) {
-      const ws = widths.slice().sort((a, b) => b - a), n = ws.length, length = t1 - t0;
+    function drawStack(wl, t0, t1, widths, fold, lv) {
+      // widest drawn at the bottom; fold marks follow each shelf's own level
+      const ord = widths.map((w, i) => [w, (lv || [])[i] ?? i]).sort((a, b) => b[0] - a[0]);
+      const ws = ord.map(o => o[0]), n = ws.length, length = t1 - t0;
+      if (fold) fold = new Set(ord.map((o, k) => fold.has(o[1]) ? k : -1).filter(k => k >= 0));
       ws.forEach((wid, k) => {
         let P = wl.poly(Math.max(t0, T), Math.min(t1, wl.L - T), -T, -wid);
         if (k > 0 && Math.abs(wid - ws[0]) < 1e-9) P = wl.poly(Math.max(t0, T), Math.min(t1, wl.L - T), -T, -(T + EQ));
-        if (n > 1 && k === 0) poly(5 + k * 0.2, P, SOLID, SHELF_EDGE, 1.0);
+        const fk = fold && fold.has(k);
+        if (fk) {                                // folding: dashed, hatched (the builder's folding style)
+          poly(5 + k * 0.2, P, `url(#${hatchId('fwd')})`, 'none', 0);
+          poly(5.1 + k * 0.2, P, 'none', DASH, 1.3, `stroke-dasharray="${4.5 * 1.3 * PT} ${3.5 * 1.3 * PT}"`);
+        }
+        else if (n > 1 && k === 0) poly(5 + k * 0.2, P, SOLID, SHELF_EDGE, 1.0);
         else { poly(5 + k * 0.2, P, `url(#${hatchId('back')})`, 'none', 0); poly(5.1 + k * 0.2, P, 'none', SHELF_EDGE, 1.0); }
       });
       ws.forEach((wid, k) => {
@@ -1192,17 +1318,21 @@ const GHPlan = (() => {
         const re = !(n > 1 && Math.abs(ws[0] - ws[1]) < 1e-9) ? railEdge[wl.name] : undefined;
         if (re !== undefined && re < wid - 0.1 && re > T + 0.5) oc = -(T + (re - T) / 2);
         const narrow = n > 1 && k === 0 && (wid - ws[1]) < 0.8;
-        text(6, wl.P(tc, oc), `${num(length)} x ${num(wid)}`, fsL * (narrow ? 0.8 : 1), TXT_SOFT,
-          { va: 'center_baseline', rot: wl.vertical ? 90 : 0, box: [(n > 1 && k === 0) ? SOLID : SHELF_FILL, narrow ? 0.1 : 0.3] });
+        const fk = fold && fold.has(k);
+        text(6, wl.P(tc, oc), `${fk ? 'Folding ' : ''}${num(length)} x ${num(wid)}`, fsL * (narrow ? 0.8 : 1), TXT_SOFT,
+          { va: 'center_baseline', rot: wl.vertical ? 90 : 0, box: [(n > 1 && k === 0 && !fk) ? SOLID : SHELF_FILL, narrow ? 0.1 : 0.3] });
       });
     }
+    const foldL = {};                                                       // folding levels per wall (0 lower, 1 upper)
+    for (const w of spec.folding_walls || []) foldL[iname(w)] = new Set([0, 1]);
+    for (const [w, lv] of Object.entries(spec.folding_levels || {})) foldL[iname(w)] = new Set(lv.map(Number));
     const sideRange = {};
     for (const wi of ['front', 'back']) {
       const v = shelfDef[wi];
       if (!v) continue;
       const wl = walls[wi], length = +(v.length ?? wl.L), t0 = startFor(wl, wi, 0, wl.L, length, v.position || 'center', v.offset);
       sideRange[wi] = [t0, t0 + length];
-      drawStack(wl, t0, t0 + length, v.widths);
+      drawStack(wl, t0, t0 + length, v.widths, foldL[wi], v.lv);
     }
     if (shelfDef.right) {
       const v = shelfDef.right, wl = walls.right;
@@ -1219,7 +1349,7 @@ const GHPlan = (() => {
         const ln = Math.min(+v.length, segs[0][1] - segs[0][0]), t0 = startFor(wl, 'right', segs[0][0], segs[0][1], ln, v.position || 'center', v.offset);
         segs = [[t0, t0 + ln]];
       }
-      for (const [x0, x1] of segs) drawStack(wl, x0, x1, v.widths);
+      for (const [x0, x1] of segs) drawStack(wl, x0, x1, v.widths, foldL.right, v.lv);
     }
     // folding shelves
     for (const f of folds) {
@@ -1334,10 +1464,25 @@ function normalize(s) {           // style (standard / sunny side) and vent type
   s.vent_type = GH.ventOf(s, t);
   s.type = t === 'sunny_side' ? 'sunny_side' : 'standard';
   delete s.fan;
+  // old checkbox folding (full-length entries) -> regular shelves on a folding wall
+  const old = (s.folding_shelves || []).filter(f => f.length === undefined && f.wall !== 'back');
+  if (old.length) {
+    s.shelves = (s.shelves && typeof s.shelves === 'object') ? s.shelves : {};
+    for (const f of old) { s.shelves[f.wall] = [Math.min(+(f.width ?? 1.5), FOLD_MAX)]; s.folding_walls = [...new Set([...(s.folding_walls || []), f.wall])]; }
+    s.folding_shelves = s.folding_shelves.filter(f => !old.includes(f));
+    if (!s.folding_shelves.length) delete s.folding_shelves;
+  }
+  // whole-wall folding (folding_walls) -> per-level folding (folding_levels: {left: [0, 1]}; 0 lower, 1 upper)
+  if (s.folding_walls) {
+    s.folding_levels = Object.assign({}, s.folding_levels);
+    for (const w of s.folding_walls) s.folding_levels[w] = [0, 1];
+    delete s.folding_walls;
+  }
   return s;
 }
+const FOLD_SIZES = [1, 1.5, 2], FOLD_MAX = 2;   // folding shelves come in 1', 1.5' and 2'
 const FT = 0.3048;
-const K = { flute: 0.0105, gridCell: 0.2 * FT, gridBar: 0.17, panelAlpha: 0.72, exposure: 0.5, fill: 0.86, fov: 52, az: 39 };
+const K = { flute: 0.0105, gridCell: 0.2 * FT, gridBar: 0.17, panelAlpha: 0.72, exposure: 0.5, fill: 0.86, fov: 52, az: 39 , panelShadow: 0.7 };
 
 {
 const msg = document.getElementById('loadmsg');
@@ -1441,10 +1586,25 @@ function start() {
     const shade = Math.round(255 * (0.80 + 0.2 * Math.max(0, Math.min(1, 0.5 - v * 0.8))));
     return [shade, shade, Math.min(255, shade + 6), Math.round(a * 215)];
   }, true, false);
+  // panels cast a partial shadow: drop part of the shadow-map texels in an ordered pattern, the soft filter blends it
+  const panelDepth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, side: THREE.DoubleSide });
+  panelDepth.onBeforeCompile = (sh) => {
+    sh.fragmentShader = sh.fragmentShader.replace('void main() {', `
+      float bayer4(vec2 p) {
+        int x = int(mod(p.x, 4.0)), y = int(mod(p.y, 4.0)), i = x + y * 4;
+        int m[16] = int[16](0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5);
+        return (float(m[i]) + 0.5) / 16.0;
+      }
+      void main() {
+        if (bayer4(floor(gl_FragCoord.xy)) > ${K.panelShadow.toFixed(3)}) discard;`);
+  };
   const M = {
     frame: new THREE.MeshPhysicalMaterial({ color: 0xdde1e4, metalness: 1, roughness: 0.28, clearcoat: 0.25, clearcoatRoughness: 0.3, envMapIntensity: 1.15 }),
     bolt: new THREE.MeshStandardMaterial({ color: 0xd0d4d8, metalness: 1, roughness: 0.35 }),
     dark: new THREE.MeshStandardMaterial({ color: 0x121315, metalness: 0.2, roughness: 0.5 }),
+    white: new THREE.MeshStandardMaterial({ color: 0xe6e6e2, roughness: 0.8 }),
+    get gridv() { return this.grid; },
+    gray: new THREE.MeshStandardMaterial({ color: 0x9a9fa3, roughness: 0.6 }),
     panel: new THREE.MeshPhysicalMaterial({ color: 0xe8ecef, map: fluteA, transparent: true, opacity: 1, alphaMap: fluteA, metalness: 0,
       roughness: 0.32, normalMap: fluteN, normalScale: new THREE.Vector2(0.8, 0.8), ior: 1.585, specularIntensity: 1,
       envMapIntensity: 1.6, side: THREE.DoubleSide, depthWrite: false }),
@@ -1523,6 +1683,7 @@ function start() {
         const k = vo + i;
         pos[3 * k] = v[0] * FT; pos[3 * k + 1] = v[2] * FT; pos[3 * k + 2] = -v[1] * FT;
         if (mat === 'grid') { uv[2 * k] = pos[3 * k] / K.gridCell; uv[2 * k + 1] = pos[3 * k + 2] / K.gridCell; }
+        else if (mat === 'gridv') { uv[2 * k] = pos[3 * k] / K.gridCell; uv[2 * k + 1] = pos[3 * k + 1] / K.gridCell; }   // folded: grid in the wall plane
         else { uv[2 * k] = p.U[i] * FT / K.flute; uv[2 * k + 1] = 0.5; }
       });
       for (const f of p.F) { idx[fo++] = f[0] + vo; idx[fo++] = f[1] + vo; idx[fo++] = f[2] + vo; }
@@ -1554,8 +1715,9 @@ function start() {
       }
       const m = new THREE.Mesh(geo, M[mat]);
       if (mat === 'panel') m.renderOrder = 2;
-      m.castShadow = mat !== 'panel' && mat !== 'bolt';
-      m.receiveShadow = true;
+      m.castShadow = mat !== 'bolt';
+      if (mat === 'panel') m.customDepthMaterial = panelDepth;     // milky panels cast a partial shadow
+      m.receiveShadow = mat !== 'panel';                          // no speckled self-shadow on the panels
       gh.add(m);
     }
     scene.add(gh);
@@ -1670,13 +1832,17 @@ function start() {
   // ---------------------------------------------------------------- options panel (reads and writes the spec)
   const controlsEl = document.getElementById('controls');
   function typeOf() { return GH.normType(spec.type) === 'sunny_side' ? 'sunny_side' : 'standard'; }
+  function flatOf() {                 // sunny side: the flat wall is opposite the sunny (curved) one
+    const s = typeOf() === 'sunny_side' ? spec.sunny_side : null;
+    return s === 'left' ? 'right' : s === 'right' ? 'left' : null;
+  }
   function ventTypeOf() { return GH.ventOf(spec, GH.normType(spec.type)); }
   function sizeOf() { const s = spec.size || [10, 12]; return [Math.min(+s[0], +s[1]), Math.max(+s[0], +s[1])]; }
   function shelfOf(wall) {
     const sh = spec.shelves;
     if (sh === undefined || sh === 'default' || sh === true) {
       const mx = GH.maxShelf(sizeOf()[0]);
-      return wall !== 'back' && wall !== spec.sunny_side && mx ? [mx] : [];
+      return wall !== 'back' && wall !== flatOf() && mx ? [mx] : [];
     }
     if (!sh) return [];
     const v = sh[wall];
@@ -1688,10 +1854,11 @@ function start() {
   function setShelf(wall, level, val) {
     const walls = {};
     for (const w of ['left', 'right', 'back']) walls[w] = shelfOf(w);
-    const arr = walls[wall].slice().sort((a, b) => b - a);
-    if (level === 0) { if (val) arr[0] = val; else arr.length = 0; }
-    else { if (val) { if (!arr.length) arr[0] = val; else arr[1] = val; } else arr.length = Math.min(arr.length, 1); }
-    walls[wall] = arr.filter(Boolean);
+    const arr = walls[wall].slice();                       // [lower, upper], each set on its own; 0 = none
+    while (arr.length <= level) arr.push(0);
+    arr[level] = +val || 0;
+    while (arr.length && !arr[arr.length - 1]) arr.pop();
+    walls[wall] = arr;
     spec.shelves = {};
     for (const w of ['left', 'right', 'back']) if (walls[w].length) spec.shelves[w] = walls[w];
   }
@@ -1716,37 +1883,42 @@ function start() {
     document.getElementById('sub').textContent = `${STYLE_LABEL[t]} · ${VENT_LABEL[vt]} · ${dw}' door · standard shelf ${mx}'`;
     controlsEl.innerHTML = `
       <fieldset><legend>Greenhouse</legend>
-        <div class="row"><label>Style</label>${seg('type', Object.entries(STYLE_LABEL), t)}</div>
-        <div class="row"><label>Vent</label>${seg('venttype', Object.entries(VENT_LABEL), vt)}</div>
-        <p class="note">${VENT_NOTE[vt]}</p>
         <div class="row"><label for="size">Size</label>
           <select id="size">${list.map(s => opt(s.join('x'), `${s[0]} x ${s[1]}`, custom ? '' : W + 'x' + L)).join('')}${opt('custom', 'Custom size', custom ? 'custom' : '')}</select></div>
         ${custom ? `<div class="row"><label for="cw">Width</label><input id="cw" type="number" min="4" max="16" step="1" value="${W}" inputmode="numeric">
           <label for="cl" style="min-width:auto">Length</label><input id="cl" type="number" min="6" max="52" step="1" value="${L}" inputmode="numeric"></div>` : ''}
+        <div class="row"><label>Style</label>${seg('type', Object.entries(STYLE_LABEL), t)}</div>
         ${t === 'sunny_side' ? `<div class="row"><label>Sunny wall</label>${seg('sunny', [['left', 'Left'], ['right', 'Right']], sunny)}</div>
-          <p class="note">Doors sit 1' from the sunny wall. The sunny wall gets no shelves or basket rails.</p>` : ''}
+          <p class="note">The sunny wall is the curved, glazed side. The other side is flat and open, to set against a building. Doors sit 1' from the flat side; shelves and basket rails go on the curved side only.</p>` : ''}
+        <div class="row"><label>Vent</label>${seg('venttype', Object.entries(VENT_LABEL), vt)}</div>
+        <p class="note">${VENT_NOTE[vt]}</p>
       </fieldset>
       <fieldset><legend>Doors</legend>
         <div class="row"><label>Front hinges</label>${seg('hinge', [['left', 'Left'], ['right', 'Right']], door.hinge || 'right')}</div>
-        <div class="row"><label class="chk"><input id="bdoor" type="checkbox" ${spec.back_door && W > 6 && vt !== 'shutter' ? 'checked' : ''} ${W <= 6 || vt === 'shutter' ? 'disabled' : ''}> Back door</label></div>
-        ${W <= 6 ? `<p class="note">No back door on a 6' wide.</p>` : vt === 'shutter' ? `<p class="note">No back door with a shutter vent.</p>` : ''}
-        ${spec.back_door && W > 6 && vt !== 'shutter' ? `<div class="row"><label>Back hinges</label>${seg('bhinge', [['left', 'Left'], ['right', 'Right']], (spec.back_door === true ? {} : spec.back_door).hinge || 'right')}</div>` : ''}
+        <div class="row"><label class="chk"><input id="bdoor" type="checkbox" ${spec.back_door && W > 6 && vt !== 'shutter' && t !== 'sunny_side' ? 'checked' : ''} ${W <= 6 || vt === 'shutter' || t === 'sunny_side' ? 'disabled' : ''}> Back door</label></div>
+        ${t === 'sunny_side' ? `<p class="note">No back door on a sunny side.</p>` : W <= 6 ? `<p class="note">No back door on a 6' wide.</p>` : vt === 'shutter' ? `<p class="note">No back door with a shutter vent.</p>` : ''}
+        ${spec.back_door && W > 6 && vt !== 'shutter' && t !== 'sunny_side' ? `<div class="row"><label>Back hinges</label>${seg('bhinge', [['left', 'Left'], ['right', 'Right']], (spec.back_door === true ? {} : spec.back_door).hinge || 'right')}</div>` : ''}
       </fieldset>
       <fieldset><legend>Shelves</legend>
-        <p class="note">Black grid shelves. Standard shelf for a ${W}' wide greenhouse: ${mx}'. Changing the width moves standard shelves to the new standard size.</p>
-        <div class="grid3"><span class="h">Wall</span><span class="h">Lower</span><span class="h">Upper</span><span class="h">Folding</span>
+        <p class="note">Black grid shelves, up to ${mx}' wide on a ${W}' wide greenhouse. Changing the width moves standard shelves to the new standard size. Tick Folding under a shelf to make it fold; folding shelves come in 1', 1.5' and 2'.</p>
+        <div class="grid3"><span class="h">Wall</span><span class="h">Lower</span><span class="h">Upper</span>
           ${['left', 'right', 'back'].map(w => {
-            const fo = foldOf(w), dis = w === sunny ? 'disabled' : '';
-            const v = fo ? [fo.width ?? 1.5] : shelfOf(w).slice().sort((a, b) => b - a);
-            const sel = (lvl) => `<select data-shelf="${w}" data-lvl="${lvl}" ${dis || (fo && lvl ? 'disabled' : '')} aria-label="${w} wall ${lvl ? 'upper' : 'lower'} shelf">${[0, ...GH.SHELF_SIZES].map(s => opt(s, shelfLabel(s), v[lvl] || 0)).join('')}</select>`;
-            const chk = w === 'back' ? '<span></span>' : `<input type="checkbox" data-foldwall="${w}" ${fo ? 'checked' : ''} ${dis} aria-label="${w} shelf folds" style="justify-self:center;width:20px;height:20px">`;
-            return `<span>${w[0].toUpperCase() + w.slice(1)}</span>${sel(0)}${sel(1)}${chk}`;
+            const dis = w === flatOf() || (flatOf() && w === 'back') ? 'disabled' : '';
+            const v = shelfOf(w);
+            const cell = (lvl) => {
+              const fo = isFold(w, lvl);
+              const sizes = (fo ? FOLD_SIZES : GH.SHELF_SIZES).filter(x => x <= mx);     // never wider than this size allows
+              const sel = `<select data-shelf="${w}" data-lvl="${lvl}" ${dis} aria-label="${w} wall ${lvl ? 'upper' : 'lower'} shelf">${[0, ...sizes].map(s => opt(s, shelfLabel(s), v[lvl] || 0)).join('')}</select>`;
+              const chk = w === 'back' ? '' : `<label class="chk"><input type="checkbox" data-foldwall="${w}" data-lvl="${lvl}" ${fo ? 'checked' : ''} ${dis}> Folding</label>`;
+              return `<div class="shc">${sel}${chk}</div>`;
+            };
+            return `<span>${w[0].toUpperCase() + w.slice(1)}</span>${cell(0)}${cell(1)}`;
           }).join('')}
         </div>
       </fieldset>
       <fieldset><legend>Basket rails</legend>
-        <div class="row"><label class="chk"><input type="checkbox" data-rail="left" ${rails.includes('left') ? 'checked' : ''} ${sunny === 'left' ? 'disabled' : ''}> Left rail</label>
-          <label class="chk"><input type="checkbox" data-rail="right" ${rails.includes('right') && vt !== 'roof' ? 'checked' : ''} ${sunny === 'right' || vt === 'roof' ? 'disabled' : ''}> Right rail</label></div>
+        <div class="row"><label class="chk"><input type="checkbox" data-rail="left" ${rails.includes('left') && !(flatOf() && vt === 'roof') ? 'checked' : ''} ${flatOf() === 'left' || (flatOf() && vt === 'roof') ? 'disabled' : ''}> Left rail</label>
+          <label class="chk"><input type="checkbox" data-rail="right" ${rails.includes('right') && vt !== 'roof' ? 'checked' : ''} ${flatOf() === 'right' || vt === 'roof' ? 'disabled' : ''}> Right rail</label></div>
         ${vt === 'roof' ? `<p class="note">No basket rail on the right: the roof vent is on that side.</p>` : ''}
       </fieldset>`;
     const w = document.getElementById('warn');
@@ -1754,17 +1926,19 @@ function start() {
     w.innerHTML = cur.warnings.length ? `<ul>${cur.warnings.map(m => `<li>${esc(m)}</li>`).join('')}</ul>` : '';
   }
   function changed() {
-    if (spec.back_door && (sizeOf()[0] <= 6 || ventTypeOf() === 'shutter')) delete spec.back_door;   // not offered there
+    if (spec.back_door && (sizeOf()[0] <= 6 || ventTypeOf() === 'shutter' || typeOf() === 'sunny_side')) delete spec.back_door;   // not offered there
     applySunny(); rebuild();
   }
-  function applySunny() {                       // the sunny wall takes no shelves or basket rail (floor plan rule)
-    const s = GH.normType(spec.type) === 'sunny_side' ? spec.sunny_side : null;
+  function applySunny() {                       // the flat wall (and the back) take no shelves or basket rail
+    const s = flatOf();
     if (!s) return;
-    if (shelfOf(s).length) setShelf(s, 0, 0);
+    for (const w of [s, 'back']) if (shelfOf(w).length) { setShelf(w, 1, 0); setShelf(w, 0, 0); }
+    if (ventTypeOf() === 'roof') delete spec.basket_rails;
     if (spec.folding_shelves) {
       spec.folding_shelves = spec.folding_shelves.filter(f => f.wall !== s);
       if (!spec.folding_shelves.length) delete spec.folding_shelves;
     }
+    if (spec.folding_levels && spec.folding_levels[s]) { delete spec.folding_levels[s]; if (!Object.keys(spec.folding_levels).length) delete spec.folding_levels; }
     if (spec.basket_rails) {
       const sides = (spec.basket_rails === true ? ['left', 'right'] : (spec.basket_rails.sides || ['left', 'right'])).filter(x => x !== s);
       if (sides.length) spec.basket_rails = { sides }; else delete spec.basket_rails;
@@ -1778,7 +1952,7 @@ function start() {
       const [W, L] = sizeOf(), list = SIZES[spec.type === 'sunny_side' ? 'sunny_side' : 'standard'];
       if (!spec._custom && !list.some(s => s[0] === W && s[1] === L))       // nearest size this style comes in
         resize(list.slice().sort((a, b) => (Math.abs(a[0] - W) * 100 + Math.abs(a[1] - L)) - (Math.abs(b[0] - W) * 100 + Math.abs(b[1] - L)))[0]);
-      if (spec.type === 'sunny_side' && !spec.sunny_side) spec.sunny_side = 'right';
+      if (spec.type === 'sunny_side' && !spec.sunny_side) spec.sunny_side = 'left';     // flat side on the right
       if (spec.type !== 'sunny_side') delete spec.sunny_side;
       changed();
     } else if (b.dataset.k === 'venttype') {
@@ -1799,6 +1973,7 @@ function start() {
         if (spec.basket_rails && spec.basket_rails !== true)
           spec.basket_rails = { sides: (spec.basket_rails.sides || []).map(s => s === 'left' ? 'right' : 'left') };
         for (const f of spec.folding_shelves || []) if (f.wall !== 'back') f.wall = f.wall === 'left' ? 'right' : 'left';
+        if (spec.folding_levels) { const fl = spec.folding_levels; spec.folding_levels = {}; for (const [k, v] of Object.entries(fl)) spec.folding_levels[k === 'left' ? 'right' : k === 'right' ? 'left' : k] = v; }
       }
       delete spec._shelfBase; spec.sunny_side = nw; changed();
     }
@@ -1815,8 +1990,10 @@ function start() {
     const base = spec._shelfBase;
     spec.shelves = {};
     for (const w of ['left', 'right', 'back']) {
-      const v = (base.walls[w] || []).map(x => (Math.abs(x - base.mx) < 1e-9 || x > newMx) ? newMx : x).filter(Boolean);
-      if (v.length && w !== (typeOf() === 'sunny_side' ? spec.sunny_side : null)) spec.shelves[w] = v;
+      const v = (base.walls[w] || []).map(x => (Math.abs(x - base.mx) < 1e-9 || x > newMx) ? newMx : x)
+        .map((x, k) => isFold(w, k) ? Math.min(x, FOLD_MAX) : x);                      // folding shelves stay at 2' or less
+      while (v.length && !v[v.length - 1]) v.pop();
+      if (v.length && w !== flatOf() && !(flatOf() && w === 'back')) spec.shelves[w] = v;
     }
     if (spec.folding_shelves) for (const f of spec.folding_shelves) {                 // folding shelves follow the same rule
       const fw = f.width ?? 1.5;
@@ -1837,13 +2014,9 @@ function start() {
       spec.door = d;
     } else if (el.id === 'doff') { spec.door = Object.assign({}, spec.door, { offset: +el.value }); }
     else if (el.id === 'bdoor') { if (el.checked) spec.back_door = true; else delete spec.back_door; }
-    else if (el.dataset.shelf && foldOf(el.dataset.shelf)) {          // a folding shelf: the Lower box sets its width
-      const v = +el.value;
-      if (v) foldOf(el.dataset.shelf).width = v; else setFold(el.dataset.shelf, false);
-      delete spec._shelfBase;
-    }
     else if (el.dataset.shelf) { setShelf(el.dataset.shelf, +el.dataset.lvl, +el.value); delete spec._shelfBase; }
-    else if (el.dataset.foldwall) { setFold(el.dataset.foldwall, el.checked); delete spec._shelfBase; }
+    else if (el.dataset.foldwall) { setFold(el.dataset.foldwall, +el.dataset.lvl, el.checked); delete spec._shelfBase; }
+
     else if (el.dataset.rail) {
       const sides = [...controlsEl.querySelectorAll('[data-rail]')].filter(c => c.checked).map(c => c.dataset.rail);
       if (sides.length) spec.basket_rails = sides.length === 2 ? true : { sides }; else delete spec.basket_rails;
@@ -1853,22 +2026,28 @@ function start() {
   controlsEl.addEventListener('input', (e) => {
     if (e.target.id === 'doff') { const s = e.target.nextElementSibling; if (s) s.textContent = (+e.target.value).toString() + "'"; }
   });
-  function foldOf(w) { return (spec.folding_shelves || []).find(f => f.wall === w && f.length === undefined); }
-  function setFold(w, on) {          // the left or right shelf becomes a full-length folding shelf of the same width (one level)
-    const fs = (spec.folding_shelves || []).filter(f => !(f.wall === w && f.length === undefined));
-    if (on) {
-      const v = shelfOf(w), width = v.length ? Math.max(...v) : GH.maxShelf(sizeOf()[0]);
-      setShelf(w, 0, 0);
-      fs.push({ wall: w, width });
-    } else {
-      const f = foldOf(w);
-      if (f) setShelf(w, 0, f.width ?? 1.5);
-    }
-    if (fs.length) spec.folding_shelves = fs; else delete spec.folding_shelves;
+  function isFold(w, lvl) { return ((spec.folding_levels || {})[w] || []).includes(lvl); }
+  function setFold(w, lvl, on) {     // one shelf (lower 0 / upper 1) folds; folding comes in 1', 1.5' and 2'
+    const fl = Object.assign({}, spec.folding_levels);
+    const lv = (fl[w] || []).filter(x => x !== lvl);
+    if (on) lv.push(lvl);
+    if (lv.length) fl[w] = lv.sort(); else delete fl[w];
+    if (Object.keys(fl).length) spec.folding_levels = fl; else delete spec.folding_levels;
+    if (!on) return;
+    const mx = Math.min(GH.maxShelf(sizeOf()[0]), FOLD_MAX), v = shelfOf(w);
+    const fit = (x) => FOLD_SIZES.filter(s => s <= mx).reduce((a, s) => s <= x ? s : a, FOLD_SIZES[0]);
+    if (v[lvl]) setShelf(w, lvl, fit(v[lvl]));
+    else setShelf(w, lvl, lvl === 0 ? mx : fit(1.5));            // most common: 2' lower, 1.5' upper
   }
   function cleanSpec() {
     const s = clone(spec);
     delete s._custom; delete s._shelfBase;
+    if (s.folding_levels) for (const w of Object.keys(s.folding_levels)) {      // drop folding marks on empty levels
+      const n = (Array.isArray(s.shelves?.[w]) ? s.shelves[w] : s.shelves?.[w] ? [s.shelves[w]] : []).length;
+      s.folding_levels[w] = s.folding_levels[w].filter(k => k < n);
+      if (!s.folding_levels[w].length) delete s.folding_levels[w];
+    }
+    if (s.folding_levels && !Object.keys(s.folding_levels).length) delete s.folding_levels;
     s.size = sizeOf();
     if (s.door && !Object.keys(s.door).length) delete s.door;
     return s;
